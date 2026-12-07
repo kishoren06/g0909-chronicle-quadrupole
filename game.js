@@ -9,6 +9,9 @@ const ctx = canvas.getContext('2d');
 const el = {
   chapter: document.getElementById('chapter'),
   turns: document.getElementById('turns'),
+  moves: document.getElementById('moves'),
+  score: document.getElementById('score'),
+  best: document.getElementById('best'),
   condition: document.getElementById('condition'),
   overlay: document.getElementById('overlay'),
   oTitle: document.getElementById('overlay-title'),
@@ -18,9 +21,11 @@ const el = {
 };
 
 const CHAPTERS = [
-  { poles: 4, scramble: 2, name: 'The First Seal' },
-  { poles: 6, scramble: 3, name: 'The Ribbon Page' },
-  { poles: 8, scramble: 4, name: 'The Long Chronicle' },
+  { poles: 4, scramble: 2, limit: 8, name: 'The First Seal' },
+  { poles: 6, scramble: 3, limit: 13, name: 'The Ribbon Page' },
+  { poles: 8, scramble: 4, limit: 18, name: 'The Long Chronicle' },
+  { poles: 10, scramble: 5, limit: 24, name: 'The Gilded Margin' },
+  { poles: 12, scramble: 6, limit: 30, name: 'The Final Folio' },
 ];
 
 let W = 900;
@@ -32,11 +37,72 @@ const state = {
   poles: 4,
   polarities: [],
   turns: 0,
+  movesLeft: 8,
+  score: 0,
   hover: -1,
   ripples: [],
   time: 0,
   glow: 0,
 };
+
+/* ------------------------------------------------ persisted progression */
+
+const STORE_KEY = 'gamehub:g0909:v2';
+const prefs = (() => {
+  try {
+    return Object.assign({ best: 0, muted: false, plays: 0 }, JSON.parse(localStorage.getItem(STORE_KEY)) || {});
+  } catch (e) {
+    return { best: 0, muted: false, plays: 0 };
+  }
+})();
+
+function savePrefs() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch (e) { /* storage blocked */ }
+}
+
+function commitScore(score) {
+  prefs.plays += 1;
+  const record = score > prefs.best;
+  if (record) prefs.best = score;
+  savePrefs();
+  return record;
+}
+
+function ratingHtml(score) {
+  const stars = score >= 2600 ? 3 : score >= 1700 ? 2 : 1;
+  const label = stars === 3 ? 'Master of the chronicle' : stars === 2 ? 'Careful reader' : 'Turned the page';
+  return '<span class="rating">' + '★'.repeat(stars) + '☆'.repeat(3 - stars) + ' · ' + label + '</span><br />';
+}
+
+let audio = null;
+function tone(freq, dur, type, gain) {
+  if (prefs.muted) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const t = audio.currentTime;
+    const osc = audio.createOscillator();
+    const amp = audio.createGain();
+    osc.type = type || 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(50, freq * 0.7), t + dur);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(gain || 0.06, t + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(amp).connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+  } catch (e) { /* audio unavailable */ }
+}
+
+const sfx = {
+  strike: () => tone(420, 0.1, 'triangle', 0.05),
+  seal: () => { tone(680, 0.16, 'sine', 0.06); setTimeout(() => tone(1020, 0.2, 'sine', 0.05), 120); },
+  win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'sine', 0.06), i * 110)),
+  lose: () => [330, 262, 196].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'sawtooth', 0.06), i * 140)),
+};
+
+let paused = false;
 
 /* ---------------------------------------------------------------- setup */
 
@@ -104,9 +170,17 @@ function loadChapter(index) {
   }
 
   state.mode = 'playing';
+  state.movesLeft = cfg.limit;
   el.chapter.textContent = (index + 1) + ' / ' + CHAPTERS.length;
   el.turns.textContent = '0';
   updateCondition();
+  syncRun();
+}
+
+function syncRun() {
+  if (el.moves) el.moves.textContent = String(Math.max(0, state.movesLeft));
+  if (el.score) el.score.textContent = String(state.score);
+  if (el.best) el.best.textContent = String(prefs.best);
 }
 
 function updateCondition() {
@@ -141,36 +215,64 @@ function hideOverlay() {
 
 function strike(i) {
   if (state.mode !== 'playing') return;
+  if (paused) return;
   for (const idx of toggleMask(i)) state.polarities[idx] ^= 1;
   state.turns += 1;
+  state.movesLeft -= 1;
   state.glow = 1;
   const p = polePosition(i);
   state.ripples.push({ x: p.x, y: p.y, life: 1 });
+  sfx.strike();
 
   el.turns.textContent = String(state.turns);
   updateCondition();
+  syncRun();
 
   if (isAlternating()) {
     state.mode = 'won';
+    const bonus = Math.max(0, state.movesLeft) * 25;
+    const points = 300 + bonus;
+    state.score += points;
+    sfx.seal();
     setTimeout(() => {
       if (state.mode !== 'won') return;
       if (state.chapter < CHAPTERS.length - 1) {
         showOverlay(
           'Chapter settled',
           'The ' + CHAPTERS[state.chapter].name + ' is unsealed in <b>' + state.turns +
-            '</b> strikes.<br />A longer page waits behind it.',
+            '</b> strikes · <b>+' + points + '</b> pts (spare-strike bonus ' + bonus + ').<br />' +
+            'Run score <b>' + state.score + '</b>. A longer page waits behind it.',
           'Turn the page'
         );
         nextPending = true;
       } else {
+        const record = commitScore(state.score);
+        sfx.win();
         showOverlay(
           'The chronicle is complete',
-          'Every page alternates. Three chapters unsealed.<br />Well read.',
+          ratingHtml(state.score) + 'Every page alternates. <b>' + CHAPTERS.length +
+            '</b> chapters unsealed.<br />Run score <b>' + state.score + '</b>.<br />' +
+            (record ? 'New personal best!' : 'Personal best <b>' + prefs.best + '</b>.') +
+            '<br />Well read.',
           'Read it again'
         );
         nextPending = false;
       }
     }, 420);
+    return;
+  }
+
+  if (state.movesLeft <= 0) {
+    state.mode = 'lost';
+    const record = commitScore(state.score);
+    sfx.lose();
+    showOverlay(
+      'The page resists',
+      'Out of strikes on <b>' + CHAPTERS[state.chapter].name + '</b> after <b>' + state.turns +
+        '</b> turns.<br />Run score <b>' + state.score + '</b>.<br />' +
+        (record ? 'New personal best!' : 'Personal best <b>' + prefs.best + '</b>.'),
+      'Try again'
+    );
   }
 }
 
@@ -348,11 +450,14 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  state.time += dt;
-  state.ripples.forEach((r) => { r.life -= dt * 1.5; });
-  state.ripples = state.ripples.filter((r) => r.life > 0);
-  state.glow = Math.max(0, state.glow - dt);
+  if (!paused) {
+    state.time += dt;
+    state.ripples.forEach((r) => { r.life -= dt * 1.5; });
+    state.ripples = state.ripples.filter((r) => r.life > 0);
+    state.glow = Math.max(0, state.glow - dt);
+  }
   draw();
+  if (paused) drawPausedFrame();
   requestAnimationFrame(frame);
 }
 
@@ -395,19 +500,26 @@ window.addEventListener('keydown', (e) => {
 });
 
 el.reset.addEventListener('click', () => {
-  if (state.mode === 'won') loadChapter(0);
+  if (state.mode === 'won') startRun();
   else loadChapter(state.chapter);
   hideOverlay();
 });
+
+function startRun() {
+  state.score = 0;
+  nextPending = false;
+  loadChapter(0);
+  hideOverlay();
+}
 
 el.oBtn.addEventListener('click', () => {
   if (nextPending) {
     nextPending = false;
     loadChapter(state.chapter + 1);
-  } else {
-    loadChapter(0);
+    hideOverlay();
+    return;
   }
-  hideOverlay();
+  startRun();
 });
 
 window.addEventListener('resize', resize);
@@ -415,4 +527,5 @@ window.addEventListener('resize', resize);
 resize();
 state.polarities = [1, 0, 1, 0];
 updateCondition();
+syncRun();
 requestAnimationFrame(frame);
