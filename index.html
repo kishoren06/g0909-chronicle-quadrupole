@@ -14,9 +14,16 @@
       <h1>Chronicle Quadrupole</h1>
       <span class="genre">Physics · Medium</span>
     </div>
+    <div class="hud-tools">
+      <button id="btn-pause" class="hud-btn" type="button" aria-pressed="false">Pause</button>
+      <button id="btn-mute" class="hud-btn" type="button" aria-pressed="true">Sound on</button>
+    </div>
     <div class="stats">
-      <div class="stat"><span class="label">Chapter</span><span id="chapter" class="value">1 / 3</span></div>
+      <div class="stat"><span class="label">Chapter</span><span id="chapter" class="value">1 / 5</span></div>
+      <div class="stat"><span class="label">Strikes left</span><span id="moves" class="value">8</span></div>
       <div class="stat"><span class="label">Turns</span><span id="turns" class="value">0</span></div>
+      <div class="stat"><span class="label">Score</span><span id="score" class="value">0</span></div>
+      <div class="stat best"><span class="label">Best</span><span id="best" class="value">0</span></div>
     </div>
   </header>
 
@@ -28,7 +35,8 @@
         <p id="overlay-body">
           Each seal carries a pole: gold for <b>+</b>, blue for <b>−</b>.<br />
           Touch a seal to strike it — that seal and its two neighbours reverse polarity.
-          Set every pole to alternate around the ring.
+          Set every pole to alternate around the ring before your strikes run out.<br />
+          Five chapters, from 4 poles up to 12.
         </p>
         <button id="overlay-btn" type="button">Open the chronicle</button>
       </div>
@@ -45,6 +53,7 @@
       <span class="swatch minus">−</span> south-seeking pole
       <button id="reset" type="button" class="ghost">Restart chapter</button>
     </div>
+    <p class="tip"><kbd>1</kbd>–<kbd>9</kbd> strike a seal · <kbd>P</kbd> pause · <kbd>M</kbd> mute · <kbd>R</kbd> restart the run</p>
   </footer>
 </div>
 <script src="game.js"></script>
