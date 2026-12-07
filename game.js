@@ -529,3 +529,63 @@ state.polarities = [1, 0, 1, 0];
 updateCondition();
 syncRun();
 requestAnimationFrame(frame);
+/* ------------------------------------------------------- system controls */
+
+const btnPause = document.getElementById('btn-pause');
+const btnMute = document.getElementById('btn-mute');
+
+function paintControls() {
+  if (btnPause) {
+    btnPause.textContent = paused ? 'Resume' : 'Pause';
+    btnPause.classList.toggle('is-on', paused);
+    btnPause.setAttribute('aria-pressed', String(paused));
+  }
+  if (btnMute) {
+    btnMute.textContent = prefs.muted ? 'Sound off' : 'Sound on';
+    btnMute.classList.toggle('is-on', !prefs.muted);
+    btnMute.setAttribute('aria-pressed', String(!prefs.muted));
+  }
+}
+
+function togglePause() {
+  if (!paused && state.mode !== 'playing') return;
+  paused = !paused;
+  paintControls();
+}
+
+function toggleMute() {
+  prefs.muted = !prefs.muted;
+  savePrefs();
+  paintControls();
+}
+
+function drawPausedFrame() {
+  ctx.fillStyle = 'rgba(28, 22, 12, 0.55)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f8f0dd';
+  ctx.font = '700 30px "Iowan Old Style", Georgia, serif';
+  ctx.fillText('PAUSED', W / 2, H / 2 - 8);
+  ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(248, 240, 221, 0.78)';
+  ctx.fillText('P or Esc resumes · R restarts · M mutes', W / 2, H / 2 + 22);
+}
+
+btnPause.addEventListener('click', togglePause);
+btnMute.addEventListener('click', toggleMute);
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    e.preventDefault();
+    togglePause();
+  } else if (e.code === 'KeyM') {
+    toggleMute();
+  } else if (e.code === 'KeyR') {
+    e.preventDefault();
+    paused = false;
+    startRun();
+    paintControls();
+  }
+});
+
+paintControls();
