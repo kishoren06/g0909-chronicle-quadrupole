@@ -1,0 +1,418 @@
+/* Chronicle Quadrupole — G0909
+ * Alternating four-pole fields on parchment-seal pages.
+ */
+'use strict';
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+
+const el = {
+  chapter: document.getElementById('chapter'),
+  turns: document.getElementById('turns'),
+  condition: document.getElementById('condition'),
+  overlay: document.getElementById('overlay'),
+  oTitle: document.getElementById('overlay-title'),
+  oBody: document.getElementById('overlay-body'),
+  oBtn: document.getElementById('overlay-btn'),
+  reset: document.getElementById('reset'),
+};
+
+const CHAPTERS = [
+  { poles: 4, scramble: 2, name: 'The First Seal' },
+  { poles: 6, scramble: 3, name: 'The Ribbon Page' },
+  { poles: 8, scramble: 4, name: 'The Long Chronicle' },
+];
+
+let W = 900;
+let H = 500;
+
+const state = {
+  mode: 'ready', // ready | playing | won
+  chapter: 0,
+  poles: 4,
+  polarities: [],
+  turns: 0,
+  hover: -1,
+  ripples: [],
+  time: 0,
+  glow: 0,
+};
+
+/* ---------------------------------------------------------------- setup */
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = rect.width;
+  H = rect.height;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function center() {
+  return { x: W / 2, y: H * 0.5 };
+}
+
+function ringSize() {
+  return {
+    rx: Math.min(W * 0.34, H * 0.74),
+    ry: Math.min(H * 0.36, H * 0.72),
+  };
+}
+
+function polePosition(i) {
+  const { x, y } = center();
+  const { rx, ry } = ringSize();
+  const a = -Math.PI / 2 + (i / state.poles) * Math.PI * 2;
+  return { x: x + Math.cos(a) * rx, y: y + Math.sin(a) * ry, a };
+}
+
+function isAlternating() {
+  const p = state.polarities;
+  for (let i = 0; i < p.length; i++) {
+    if (p[i] === p[(i + 1) % p.length]) return false;
+  }
+  return true;
+}
+
+function toggleMask(i) {
+  const n = state.polarities.length;
+  return [(i - 1 + n) % n, i, (i + 1) % n];
+}
+
+/* ---------------------------------------------------------------- state */
+
+function loadChapter(index) {
+  state.chapter = index;
+  const cfg = CHAPTERS[index];
+  state.poles = cfg.poles;
+  state.turns = 0;
+
+  // Start from a solved (alternating) ring, then scramble with legal strikes.
+  state.polarities = Array.from({ length: cfg.poles }, (_, i) => i % 2);
+  for (let k = 0; k < cfg.scramble; k++) {
+    const pick = Math.floor(Math.random() * cfg.poles);
+    for (const idx of toggleMask(pick)) state.polarities[idx] ^= 1;
+  }
+
+  // Never open on an already-solved page.
+  let guard = 0;
+  while (isAlternating() && guard++ < 30) {
+    const pick = Math.floor(Math.random() * cfg.poles);
+    for (const idx of toggleMask(pick)) state.polarities[idx] ^= 1;
+  }
+
+  state.mode = 'playing';
+  el.chapter.textContent = (index + 1) + ' / ' + CHAPTERS.length;
+  el.turns.textContent = '0';
+  updateCondition();
+}
+
+function updateCondition() {
+  if (state.mode === 'won') {
+    el.condition.textContent = 'All chapters settled. The chronicle is complete.';
+    return;
+  }
+  if (isAlternating()) {
+    el.condition.textContent = 'The poles alternate. The seal is loosening…';
+  } else {
+    const mismatched = state.polarities.filter(
+      (p, i) => p === state.polarities[(i + 1) % state.polarities.length]
+    ).length;
+    el.condition.textContent =
+      mismatched + ' adjacent ' + (mismatched === 1 ? 'pair shares' : 'pairs share') +
+      ' a pole. Strike a seal to reverse it and its two neighbours.';
+  }
+}
+
+function showOverlay(title, body, button) {
+  el.oTitle.textContent = title;
+  el.oBody.innerHTML = body;
+  el.oBtn.textContent = button;
+  el.overlay.classList.remove('hidden');
+}
+
+function hideOverlay() {
+  el.overlay.classList.add('hidden');
+}
+
+/* --------------------------------------------------------------- action */
+
+function strike(i) {
+  if (state.mode !== 'playing') return;
+  for (const idx of toggleMask(i)) state.polarities[idx] ^= 1;
+  state.turns += 1;
+  state.glow = 1;
+  const p = polePosition(i);
+  state.ripples.push({ x: p.x, y: p.y, life: 1 });
+
+  el.turns.textContent = String(state.turns);
+  updateCondition();
+
+  if (isAlternating()) {
+    state.mode = 'won';
+    setTimeout(() => {
+      if (state.mode !== 'won') return;
+      if (state.chapter < CHAPTERS.length - 1) {
+        showOverlay(
+          'Chapter settled',
+          'The ' + CHAPTERS[state.chapter].name + ' is unsealed in <b>' + state.turns +
+            '</b> strikes.<br />A longer page waits behind it.',
+          'Turn the page'
+        );
+        nextPending = true;
+      } else {
+        showOverlay(
+          'The chronicle is complete',
+          'Every page alternates. Three chapters unsealed.<br />Well read.',
+          'Read it again'
+        );
+        nextPending = false;
+      }
+    }, 420);
+  }
+}
+
+let nextPending = false;
+
+/* ----------------------------------------------------------------- draw */
+
+function drawPage() {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#f8f0dd');
+  g.addColorStop(0.5, '#f4e8cf');
+  g.addColorStop(1, '#eddfc1');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Fibre grain
+  ctx.globalAlpha = 0.05;
+  ctx.strokeStyle = '#6b5535';
+  for (let i = 0; i < 90; i++) {
+    const y = (i * 37) % H;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y + Math.sin(i) * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Ruled margin + border
+  ctx.strokeStyle = 'rgba(185, 141, 60, 0.4)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(18, 18, W - 36, H - 36);
+  ctx.strokeStyle = 'rgba(185, 141, 60, 0.2)';
+  ctx.strokeRect(26, 26, W - 52, H - 52);
+
+  // Corner flourishes
+  for (const [cx, cy, sx, sy] of [
+    [18, 18, 1, 1],
+    [W - 18, 18, -1, 1],
+    [18, H - 18, 1, -1],
+    [W - 18, H - 18, -1, -1],
+  ]) {
+    ctx.strokeStyle = 'rgba(185, 141, 60, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx + sx * 4, cy + sy * 22);
+    ctx.quadraticCurveTo(cx + sx * 4, cy + sy * 4, cx + sx * 22, cy + sy * 4);
+    ctx.stroke();
+  }
+}
+
+function drawFieldLines() {
+  const n = state.poles;
+  for (let i = 0; i < n; i++) {
+    const a = polePosition(i);
+    const b = polePosition((i + 1) % n);
+    const same = state.polarities[i] === state.polarities[(i + 1) % n];
+    ctx.strokeStyle = same ? 'rgba(160, 70, 60, 0.28)' : 'rgba(185, 141, 60, 0.45)';
+    ctx.lineWidth = same ? 1.2 : 2;
+    if (!same) ctx.setLineDash([]);
+    else ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    const mx = (a.x + b.x) / 2 + (center().x - (a.x + b.x) / 2) * 0.12;
+    const my = (a.y + b.y) / 2 + (center().y - (a.y + b.y) / 2) * 0.12;
+    ctx.moveTo(a.x, a.y);
+    ctx.quadraticCurveTo(mx, my, b.x, b.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function drawSeal(i) {
+  const p = polePosition(i);
+  const positive = state.polarities[i] === 1;
+  const hover = state.hover === i;
+  const pulse = 1 + Math.sin(state.time * 2 + i) * 0.03;
+  const r = (hover ? 38 : 34) * pulse;
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+
+  if (hover) {
+    ctx.shadowColor = 'rgba(185, 141, 60, 0.6)';
+    ctx.shadowBlur = 16;
+  }
+
+  const g = ctx.createRadialGradient(-6, -8, 3, 0, 0, r);
+  if (positive) {
+    g.addColorStop(0, '#fdf1d4');
+    g.addColorStop(0.65, '#ecd39a');
+    g.addColorStop(1, '#cfa959');
+  } else {
+    g.addColorStop(0, '#eef5fa');
+    g.addColorStop(0.65, '#c5d9e8');
+    g.addColorStop(1, '#87a9c2');
+  }
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = positive ? '#a9812f' : '#4d7a9c';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Inner ring
+  ctx.strokeStyle = positive ? 'rgba(169, 129, 47, 0.55)' : 'rgba(77, 122, 156, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.7, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Tick marks
+  for (let t = 0; t < 12; t++) {
+    const a = (t / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 0.82, Math.sin(a) * r * 0.82);
+    ctx.lineTo(Math.cos(a) * r * 0.94, Math.sin(a) * r * 0.94);
+    ctx.stroke();
+  }
+
+  // Sign
+  ctx.fillStyle = positive ? '#8d6826' : '#2f5b7c';
+  ctx.font = '700 26px "Iowan Old Style", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(positive ? '+' : '−', 0, 1);
+
+  ctx.restore();
+
+  // Index label
+  ctx.fillStyle = 'rgba(125, 114, 99, 0.75)';
+  ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const cx = p.x + Math.cos(p.a) * 0;
+  ctx.fillText('SEAL ' + (i + 1), cx, p.y + r + 16);
+}
+
+function drawRipples() {
+  for (const r of state.ripples) {
+    ctx.strokeStyle = 'rgba(185, 141, 60, ' + (r.life * 0.6) + ')';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, 30 + (1 - r.life) * 90, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function drawCaption() {
+  const cfg = CHAPTERS[state.chapter];
+  ctx.fillStyle = 'rgba(125, 114, 99, 0.85)';
+  ctx.font = 'italic 13px "Iowan Old Style", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('— ' + cfg.name + ' · ' + state.poles + ' poles —', W / 2, 54);
+
+  if (state.mode === 'won') {
+    ctx.fillStyle = 'rgba(141, 104, 38, ' + (0.6 + 0.4 * Math.sin(state.time * 3)) + ')';
+    ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('FIELD ALTERNATES', W / 2, H - 34);
+  }
+}
+
+function draw() {
+  drawPage();
+  drawFieldLines();
+  for (let i = 0; i < state.poles; i++) drawSeal(i);
+  drawRipples();
+  drawCaption();
+}
+
+/* ----------------------------------------------------------------- loop */
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  state.time += dt;
+  state.ripples.forEach((r) => { r.life -= dt * 1.5; });
+  state.ripples = state.ripples.filter((r) => r.life > 0);
+  state.glow = Math.max(0, state.glow - dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* ---------------------------------------------------------------- input */
+
+function hitTest(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const x = ((clientX - rect.left) / rect.width) * W;
+  const y = ((clientY - rect.top) / rect.height) * H;
+  let best = -1;
+  let bestD = 46 * 46;
+  for (let i = 0; i < state.poles; i++) {
+    const p = polePosition(i);
+    const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  state.hover = hitTest(e.clientX, e.clientY);
+});
+canvas.addEventListener('pointerleave', () => { state.hover = -1; });
+canvas.addEventListener('pointerdown', (e) => {
+  const i = hitTest(e.clientX, e.clientY);
+  if (i >= 0) strike(i);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && state.mode !== 'playing') {
+    e.preventDefault();
+    el.oBtn.click();
+    return;
+  }
+  const n = Number(e.key);
+  if (n >= 1 && n <= state.poles) {
+    e.preventDefault();
+    strike(n - 1);
+  }
+});
+
+el.reset.addEventListener('click', () => {
+  if (state.mode === 'won') loadChapter(0);
+  else loadChapter(state.chapter);
+  hideOverlay();
+});
+
+el.oBtn.addEventListener('click', () => {
+  if (nextPending) {
+    nextPending = false;
+    loadChapter(state.chapter + 1);
+  } else {
+    loadChapter(0);
+  }
+  hideOverlay();
+});
+
+window.addEventListener('resize', resize);
+
+resize();
+state.polarities = [1, 0, 1, 0];
+updateCondition();
+requestAnimationFrame(frame);

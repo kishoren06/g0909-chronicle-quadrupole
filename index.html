@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chronicle Quadrupole — G0909</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="app">
+  <header class="hud">
+    <div class="hud-left">
+      <span class="gid">G0909</span>
+      <h1>Chronicle Quadrupole</h1>
+      <span class="genre">Physics · Medium</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><span class="label">Chapter</span><span id="chapter" class="value">1 / 3</span></div>
+      <div class="stat"><span class="label">Turns</span><span id="turns" class="value">0</span></div>
+    </div>
+  </header>
+
+  <div class="stage-wrap">
+    <canvas id="stage" aria-label="Parchment quadrupole page"></canvas>
+    <div id="overlay" class="overlay">
+      <div class="panel">
+        <h2 id="overlay-title">Chronicle Quadrupole</h2>
+        <p id="overlay-body">
+          Each seal carries a pole: gold for <b>+</b>, blue for <b>−</b>.<br />
+          Touch a seal to strike it — that seal and its two neighbours reverse polarity.
+          Set every pole to alternate around the ring.
+        </p>
+        <button id="overlay-btn" type="button">Open the chronicle</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="console">
+    <div class="lore">
+      <h2>Field condition</h2>
+      <p id="condition">Poles out of alternation. The parchment is still sealed.</p>
+    </div>
+    <div class="legend">
+      <span class="swatch plus">+</span> north-seeking pole
+      <span class="swatch minus">−</span> south-seeking pole
+      <button id="reset" type="button" class="ghost">Restart chapter</button>
+    </div>
+  </footer>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
