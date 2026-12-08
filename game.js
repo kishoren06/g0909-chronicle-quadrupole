@@ -234,6 +234,7 @@ function strike(i) {
 
   if (isAlternating()) {
     state.mode = 'won';
+    if (window.__metaComplete) window.__metaComplete(state.chapter, state.turns <= state.poles ? 3 : state.turns <= state.poles * 1.8 ? 2 : 1);
     const bonus = Math.max(0, state.movesLeft) * 25;
     const points = 300 + bonus;
     state.score += points;
@@ -244,6 +245,12 @@ function strike(i) {
     sfx.seal();
     setTimeout(() => {
       if (state.mode !== 'won') return;
+      if (window.__metaEndless) {
+        const poles = Math.min(12, Math.max(4, state.poles + 2));
+        CHAPTERS.push({ poles: poles, scramble: Math.max(3, Math.round(poles / 2)), name: 'Endless ' + (CHAPTERS.length - 2) });
+        loadChapter(CHAPTERS.length - 1);
+        return;
+      }
       if (state.chapter < CHAPTERS.length - 1) {
         showOverlay(
           'Chapter settled',
@@ -713,3 +720,8 @@ window.addEventListener('blur', () => { if (typeof paused !== 'undefined' && !pa
     setTimeout(() => { resetBtn.textContent = 'Reset best score'; }, 1200);
   });
 })();
+
+/* ------------------------------------------------------- Tier 3: levels & endless */
+window.__LEVELS = CHAPTERS.map(function (c) { return c.name; });
+window.__startLevel = function (i) { window.__metaEndless = false; loadChapter(i); hideOverlay(); };
+window.__startEndless = function () { window.__metaEndless = true; loadChapter(0); };
